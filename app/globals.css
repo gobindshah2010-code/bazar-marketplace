@@ -156,6 +156,8 @@ button { cursor: pointer; }
 .auth-form input, .auth-form select { width: 100%; height: 39px; padding: 0 11px; outline: 0; border: 1px solid #e6e6df; border-radius: 2px; color: #343a32; background: white; font-size: 10px; }
 .auth-form input:focus, .auth-form select:focus { border-color: #71836f; }
 .form-submit { width: 100%; height: 43px; margin-top: 3px; border: 0; border-radius: 2px; background: var(--green); color: white; display: flex; justify-content: center; align-items: center; gap: 10px; font-size: 10px; font-weight: 600; }
+.form-submit:disabled { cursor: wait; opacity: .7; }
+.form-error { margin: 0; color: #a63d32; font-size: 9px; line-height: 1.5; }
 .demo-disclaimer { margin: 13px 0 0; color: #9a8d7e; text-align: center; font-size: 8px; line-height: 1.5; }
 .mode-toggle { display: block; margin: 13px auto 0; padding: 3px; border: 0; background: none; color: #526553; font-size: 9px; font-weight: 600; }
 .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }

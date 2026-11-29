@@ -1,11 +1,15 @@
 "use client";
 
-import { FormEvent, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
+import { getSupabaseBrowserClient } from "@/lib/supabase";
+
+const productCategories = ["Home & Living", "Fashion", "Electronics", "Beauty"] as const;
+type ProductCategory = (typeof productCategories)[number];
 
 type Product = {
-  id: number;
+  id: string | number;
   name: string;
-  category: string;
+  category: ProductCategory;
   price: number;
   oldPrice?: number;
   rating: number;
@@ -15,7 +19,7 @@ type Product = {
   color: string;
 };
 
-type Account = { name: string; email: string; role: "buyer" | "seller" };
+type Account = { id: string; name: string; email: string; role: "buyer" | "seller" };
 
 const initialProducts: Product[] = [
   {
@@ -126,6 +130,10 @@ const categories = [
   { name: "Beauty", icon: "✿", tint: "#f6e8df" },
 ];
 
+function isProductCategory(value: string): value is ProductCategory {
+  return productCategories.some((category) => category === value);
+}
+
 const money = (amount: number) => `Rs. ${amount.toLocaleString("en-IN")}`;
 
 function Icon({
@@ -162,11 +170,12 @@ function Icon({
 }
 
 export default function Home() {
+  const supabase = getSupabaseBrowserClient();
   const [products, setProducts] = useState(initialProducts);
   const [activeCategory, setActiveCategory] = useState("All finds");
   const [search, setSearch] = useState("");
-  const [cart, setCart] = useState<Record<number, number>>({});
-  const [wishlist, setWishlist] = useState<number[]>([]);
+  const [cart, setCart] = useState<Record<string, number>>({});
+  const [wishlist, setWishlist] = useState<string[]>([]);
   const [account, setAccount] = useState<Account | null>(null);
   const [authOpen, setAuthOpen] = useState(false);
   const [authMode, setAuthMode] = useState<"register" | "login">("register");
@@ -174,6 +183,83 @@ export default function Home() {
   const [cartOpen, setCartOpen] = useState(false);
   const [sellerOpen, setSellerOpen] = useState(false);
   const [notice, setNotice] = useState("");
+  const [authError, setAuthError] = useState("");
+  const [sellerError, setSellerError] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!supabase) return;
+
+    let active = true;
+    const setAccountFromUser = (user: {
+      id: string;
+      email?: string;
+      user_metadata: Record<string, unknown>;
+    } | null) => {
+      if (!active) return;
+      if (!user) {
+        setAccount(null);
+        return;
+      }
+
+      const metadataRole = user.user_metadata.role;
+      setAccount({
+        id: user.id,
+        name:
+          typeof user.user_metadata.full_name === "string"
+            ? user.user_metadata.full_name
+            : user.email?.split("@")[0] ?? "Shopper",
+        email: user.email ?? "",
+        role: metadataRole === "seller" ? "seller" : "buyer",
+      });
+    };
+
+    void supabase.auth.getSession().then(({ data, error }) => {
+      if (error) {
+        setNotice("Could not restore your sign-in. Please log in again.");
+        return;
+      }
+      setAccountFromUser(data.session?.user ?? null);
+    });
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      setAccountFromUser(session?.user ?? null);
+    });
+
+    void supabase
+      .from("products")
+      .select("id,name,category,price,image_url")
+      .eq("active", true)
+      .order("created_at", { ascending: false })
+      .then(({ data, error }) => {
+        if (!active) return;
+        if (error) {
+          setNotice("Could not load live seller listings. Please refresh to try again.");
+          return;
+        }
+        if (data?.length) {
+          const liveProducts: Product[] = data.map((product) => ({
+            id: product.id,
+            name: product.name,
+            category: product.category,
+            price: Number(product.price),
+            rating: 0,
+            reviews: 0,
+            image: product.image_url,
+            badge: "LOCAL SELLER",
+            color: "#e9e4dc",
+          }));
+          setProducts((current) => [...liveProducts, ...current]);
+        }
+      });
+
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, [supabase]);
 
   const visibleProducts = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -188,67 +274,161 @@ export default function Home() {
     });
   }, [activeCategory, products, search]);
 
-  const cartItems = products.filter((product) => cart[product.id]);
+  const cartItems = products.filter((product) => cart[String(product.id)]);
   const cartCount = Object.values(cart).reduce((sum, quantity) => sum + quantity, 0);
   const cartTotal = cartItems.reduce(
-    (sum, product) => sum + product.price * cart[product.id],
+    (sum, product) => sum + product.price * cart[String(product.id)],
     0,
   );
 
-  function addToCart(productId: number) {
-    setCart((current) => ({ ...current, [productId]: (current[productId] ?? 0) + 1 }));
+  function addToCart(productId: string | number) {
+    const key = String(productId);
+    setCart((current) => ({ ...current, [key]: (current[key] ?? 0) + 1 }));
     setNotice("Added to your bag");
     window.setTimeout(() => setNotice(""), 2200);
   }
 
-  function updateQuantity(productId: number, change: number) {
+  function updateQuantity(productId: string | number, change: number) {
+    const key = String(productId);
     setCart((current) => {
-      const next = (current[productId] ?? 0) + change;
+      const next = (current[key] ?? 0) + change;
       if (next <= 0) {
-        const { [productId]: _removed, ...rest } = current;
+        const { [key]: _removed, ...rest } = current;
         return rest;
       }
-      return { ...current, [productId]: next };
+      return { ...current, [key]: next };
     });
   }
 
-  function handleAuth(event: FormEvent<HTMLFormElement>) {
+  async function handleAuth(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    setAuthError("");
     const formData = new FormData(event.currentTarget);
-    const name = String(formData.get("name") || "Guest");
-    const email = String(formData.get("email") || "");
-    setAccount({ name, email, role });
+    const name = String(formData.get("name") || "").trim();
+    const email = String(formData.get("email") || "").trim();
+    const password = String(formData.get("password") || "");
+
+    if (!supabase) {
+      setAuthError("Account sign-in is not configured yet. Add the Supabase environment variables to Vercel.");
+      return;
+    }
+
+    setIsSubmitting(true);
+    const result =
+      authMode === "register"
+        ? await supabase.auth.signUp({
+            email,
+            password,
+            options: { data: { full_name: name, role } },
+          })
+        : await supabase.auth.signInWithPassword({ email, password });
+    setIsSubmitting(false);
+
+    if (result.error) {
+      setAuthError(result.error.message);
+      return;
+    }
+
+    if (!result.data.session) {
+      setAuthOpen(false);
+      setNotice("Check your email to confirm your account, then log in.");
+      return;
+    }
+
+    const user = result.data.session.user;
+    const accountRole = user.user_metadata.role === "seller" ? "seller" : "buyer";
+    setAccount({
+      id: user.id,
+      name:
+        typeof user.user_metadata.full_name === "string"
+          ? user.user_metadata.full_name
+          : email.split("@")[0],
+      email,
+      role: accountRole,
+    });
     setAuthOpen(false);
-    if (role === "seller") setSellerOpen(true);
+    if (accountRole === "seller") setSellerOpen(true);
   }
 
-  function handleAddProduct(event: FormEvent<HTMLFormElement>) {
+  async function handleAddProduct(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const formData = new FormData(event.currentTarget);
+    setSellerError("");
+    const form = event.currentTarget;
+    const formData = new FormData(form);
     const name = String(formData.get("productName") || "").trim();
     const price = Number(formData.get("price"));
-    if (!name || !Number.isFinite(price) || price <= 0) return;
+    const categoryValue = String(formData.get("category") || "");
+    const imageUrl = String(formData.get("imageUrl") || "").trim();
+    if (!name || !Number.isFinite(price) || price <= 0) {
+      setSellerError("Enter a product name and a valid price.");
+      return;
+    }
+    if (!isProductCategory(categoryValue)) {
+      setSellerError("Choose a valid product category.");
+      return;
+    }
+    const category: ProductCategory = categoryValue;
+    if (!supabase || !account || account.role !== "seller") {
+      setSellerError("Sign in with a seller account and configure Supabase before listing products.");
+      return;
+    }
+    if (imageUrl && !/^https:\/\//i.test(imageUrl)) {
+      setSellerError("Product image URLs must start with https://.");
+      return;
+    }
+
+    setIsSubmitting(true);
+    const { data, error } = await supabase
+      .from("products")
+      .insert({
+        seller_id: account.id,
+        name,
+        category,
+        price,
+        image_url:
+          imageUrl ||
+          "https://images.unsplash.com/photo-1542291026-7eec264c27ff?auto=format&fit=crop&w=700&q=85",
+      })
+      .select("id,name,category,price,image_url")
+      .single();
+    setIsSubmitting(false);
+
+    if (error) {
+      setSellerError(error.message);
+      return;
+    }
+
     const newProduct: Product = {
-      id: Date.now(),
-      name,
-      category: String(formData.get("category") || "Home & Living"),
-      price,
-      rating: 5,
+      id: data.id,
+      name: data.name,
+      category: data.category,
+      price: Number(data.price),
+      rating: 0,
       reviews: 0,
-      image:
-        "https://images.unsplash.com/photo-1542291026-7eec264c27ff?auto=format&fit=crop&w=700&q=85",
-      badge: "JUST ADDED",
+      image: data.image_url,
+      badge: "LOCAL SELLER",
       color: "#f1e2db",
     };
     setProducts((current) => [newProduct, ...current]);
     setActiveCategory("All finds");
     setSellerOpen(false);
-    setNotice("Your demo listing is live");
+    setNotice("Your listing is live");
     window.setTimeout(() => setNotice(""), 2500);
-    event.currentTarget.reset();
+    form.reset();
+  }
+
+  async function handleSignOut() {
+    if (!supabase) return;
+    const { error } = await supabase.auth.signOut();
+    if (error) {
+      setNotice("Could not sign out. Please try again.");
+      return;
+    }
+    setNotice("You’ve been signed out.");
   }
 
   function openAuth(mode: "register" | "login", initialRole: "buyer" | "seller" = "buyer") {
+    setAuthError("");
     setAuthMode(mode);
     setRole(initialRole);
     setAuthOpen(true);
@@ -284,14 +464,18 @@ export default function Home() {
             {cartCount > 0 && <span className="bag-count">{cartCount}</span>}
           </button>
           {account ? (
-            <button className="account-button" onClick={() => account.role === "seller" ? setSellerOpen(true) : setNotice(`Welcome back, ${account.name.split(" ")[0]}`)}>
+            <button className="account-button" title="Sign out" onClick={handleSignOut}>
               <span className="avatar">{account.name.slice(0, 1).toUpperCase()}</span>
               <span>{account.name.split(" ")[0]}</span>
             </button>
           ) : (
             <button className="login-button" onClick={() => openAuth("login")}>Log in</button>
           )}
-          <button className="sell-button" onClick={() => account?.role === "seller" ? setSellerOpen(true) : openAuth("register", "seller")}>
+          <button className="sell-button" onClick={() => {
+            if (account?.role === "seller") setSellerOpen(true);
+            else if (account) setNotice("Sign out, then create a seller account to start listing.");
+            else openAuth("register", "seller");
+          }}>
             Start selling <Icon name="arrow" size={16} />
           </button>
         </nav>
@@ -349,9 +533,9 @@ export default function Home() {
                 <img src={product.image} alt={product.name} />
                 {product.badge && <span className="product-badge">{product.badge}</span>}
                 <button
-                  className={`heart-button ${wishlist.includes(product.id) ? "is-saved" : ""}`}
-                  aria-label={wishlist.includes(product.id) ? "Remove from saved items" : "Save item"}
-                  onClick={() => setWishlist((current) => current.includes(product.id) ? current.filter((id) => id !== product.id) : [...current, product.id])}
+                  className={`heart-button ${wishlist.includes(String(product.id)) ? "is-saved" : ""}`}
+                  aria-label={wishlist.includes(String(product.id)) ? "Remove from saved items" : "Save item"}
+                  onClick={() => setWishlist((current) => current.includes(String(product.id)) ? current.filter((id) => id !== String(product.id)) : [...current, String(product.id)])}
                 >
                   <Icon name="heart" size={18} />
                 </button>
@@ -362,7 +546,7 @@ export default function Home() {
                 <h3>{product.name}</h3>
                 <div className="product-bottom">
                   <div className="price-line"><b>{money(product.price)}</b>{product.oldPrice && <del>{money(product.oldPrice)}</del>}</div>
-                  <span className="rating"><span>★</span> {product.rating} <small>({product.reviews})</small></span>
+                  {product.reviews > 0 && <span className="rating"><span>★</span> {product.rating} <small>({product.reviews})</small></span>}
                 </div>
               </div>
             </article>
@@ -384,7 +568,11 @@ export default function Home() {
           <div className="eyebrow"><span className="eyebrow-line" /> FOR THE MAKERS & DOERS</div>
           <h2>Your little shop<br />could be <em>here.</em></h2>
           <p>Meet your next customers. Share what you make with a community that cares about shopping small.</p>
-          <button className="dark-cta" onClick={() => account?.role === "seller" ? setSellerOpen(true) : openAuth("register", "seller")}>Open your shop <Icon name="arrow" size={17} /></button>
+          <button className="dark-cta" onClick={() => {
+            if (account?.role === "seller") setSellerOpen(true);
+            else if (account) setNotice("Sign out, then create a seller account to start listing.");
+            else openAuth("register", "seller");
+          }}>Open your shop <Icon name="arrow" size={17} /></button>
         </div>
         <div className="seller-note">GOOD THINGS GROW HERE <span>✳</span></div>
       </section>
@@ -413,18 +601,19 @@ export default function Home() {
             <div className="modal-mark">✳</div>
             <div className="eyebrow">YOUR LITTLE CORNER OF BAZAR</div>
             <h2 id="auth-title">{authMode === "register" ? "Come on in." : "Lovely to see you."}</h2>
-            <p className="modal-subtitle">{authMode === "register" ? "First, tell us how you’d like to join." : "This demo sign-in creates a temporary session."}</p>
-            <div className="role-picker" aria-label="Choose account type">
+            <p className="modal-subtitle">{authMode === "register" ? "First, tell us how you’d like to join." : "Sign in to your Bazar account."}</p>
+            {authMode === "register" && <div className="role-picker" aria-label="Choose account type">
               <button className={role === "buyer" ? "selected" : ""} onClick={() => setRole("buyer")}><span>♡</span><b>I’m here to shop</b><small>Discover your next favourite</small></button>
               <button className={role === "seller" ? "selected" : ""} onClick={() => setRole("seller")}><span>✿</span><b>I’m here to sell</b><small>Share what I make</small></button>
-            </div>
+            </div>}
             <form className="auth-form" onSubmit={handleAuth}>
               {authMode === "register" && <label>Your name<input name="name" placeholder="e.g. Samira Rai" required /></label>}
               <label>Email address<input name="email" type="email" placeholder="you@example.com" required /></label>
               <label>Password<input name="password" type="password" placeholder="At least 8 characters" minLength={8} required /></label>
-              <button className="form-submit" type="submit">{authMode === "register" ? "Create my demo account" : "Sign in to demo"} <Icon name="arrow" size={17} /></button>
+              {authError && <p className="form-error" role="alert">{authError}</p>}
+              <button className="form-submit" type="submit" disabled={isSubmitting}>{isSubmitting ? "Please wait..." : authMode === "register" ? "Create my account" : "Sign in"} <Icon name="arrow" size={17} /></button>
             </form>
-            <p className="demo-disclaimer">Demo only — accounts aren’t saved. Connect an auth provider before launch.</p>
+            <p className="demo-disclaimer">{supabase ? "Your account is securely managed by Supabase." : "Account access is unavailable until Supabase is configured."}</p>
             <button className="mode-toggle" onClick={() => setAuthMode(authMode === "register" ? "login" : "register")}>{authMode === "register" ? "Already have an account? Log in" : "New to Bazar? Create an account"}</button>
           </section>
         </div>
@@ -438,7 +627,7 @@ export default function Home() {
               <div className="cart-items">{cartItems.map((product) => (
                 <div className="cart-item" key={product.id}>
                   <div className="cart-thumb" style={{ backgroundColor: product.color }}><img src={product.image} alt="" /></div>
-                  <div className="cart-item-copy"><span>{product.category}</span><b>{product.name}</b><strong>{money(product.price)}</strong><div className="quantity-control"><button aria-label="Decrease quantity" onClick={() => updateQuantity(product.id, -1)}><Icon name="minus" size={14} /></button><span>{cart[product.id]}</span><button aria-label="Increase quantity" onClick={() => updateQuantity(product.id, 1)}><Icon name="plus" size={14} /></button></div></div>
+                  <div className="cart-item-copy"><span>{product.category}</span><b>{product.name}</b><strong>{money(product.price)}</strong><div className="quantity-control"><button aria-label="Decrease quantity" onClick={() => updateQuantity(product.id, -1)}><Icon name="minus" size={14} /></button><span>{cart[String(product.id)]}</span><button aria-label="Increase quantity" onClick={() => updateQuantity(product.id, 1)}><Icon name="plus" size={14} /></button></div></div>
                 </div>
               ))}</div>
               <div className="cart-summary"><div><span>Subtotal</span><b>{money(cartTotal)}</b></div><small>Delivery calculated at checkout.</small><button className="form-submit" onClick={() => { setCartOpen(false); setNotice("Checkout will be available after backend setup"); window.setTimeout(() => setNotice(""), 3000); }}>Continue to checkout <Icon name="arrow" size={17} /></button><p className="demo-disclaimer">Demo storefront — payments and orders are not connected.</p></div>
@@ -452,18 +641,20 @@ export default function Home() {
           <section className="modal seller-modal" role="dialog" aria-modal="true" aria-labelledby="seller-title">
             <button className="modal-close" aria-label="Close seller panel" onClick={() => setSellerOpen(false)}><Icon name="close" /></button>
             <div className="modal-mark">✿</div>
-            <div className="eyebrow">YOUR DEMO SHOP</div>
+            <div className="eyebrow">YOUR SELLER SHOP</div>
             <h2 id="seller-title">A good place to start.</h2>
-            <p className="modal-subtitle">Add a sample listing to see how your shop could look. Demo products aren’t saved between visits.</p>
+            <p className="modal-subtitle">Add a product listing for shoppers to discover.</p>
             <form className="auth-form" onSubmit={handleAddProduct}>
               <label>Product name<input name="productName" placeholder="What are you making?" required /></label>
               <div className="form-row">
                 <label>Price (Rs.)<input name="price" type="number" min="1" placeholder="1500" required /></label>
                 <label>Category<select name="category" defaultValue="Home & Living"><option>Home & Living</option><option>Fashion</option><option>Electronics</option><option>Beauty</option></select></label>
               </div>
-              <button className="form-submit" type="submit">Add demo listing <Icon name="arrow" size={17} /></button>
+              <label>Image URL (optional)<input name="imageUrl" type="url" placeholder="https://..." /></label>
+              {sellerError && <p className="form-error" role="alert">{sellerError}</p>}
+              <button className="form-submit" type="submit" disabled={isSubmitting}>{isSubmitting ? "Saving..." : "Publish listing"} <Icon name="arrow" size={17} /></button>
             </form>
-            <p className="demo-disclaimer">Seller profiles, inventory and orders need a real backend before launch.</p>
+            <p className="demo-disclaimer">Listings are stored in Supabase. Checkout and orders are not connected yet.</p>
           </section>
         </div>
       )}

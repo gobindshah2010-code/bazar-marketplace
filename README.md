@@ -1,22 +1,36 @@
 # Bazar
 
-A responsive marketplace storefront built with Next.js, designed for deployment on Vercel.
+A responsive Next.js marketplace storefront for deployment on Vercel. Supabase provides buyer/seller authentication and persistent seller product listings.
 
 ## Run locally
 
 ```bash
 npm install
+copy .env.example .env.local
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000).
+Set the Supabase values in `.env.local` before testing account registration and listings.
 
-## Deploy to Vercel
+## Supabase setup
 
-Import this project into Vercel and deploy with the default Next.js settings. No environment variables are required for the current demo.
+1. Create a Supabase project.
+2. In the Supabase SQL Editor, run the contents of [`supabase/schema.sql`](./supabase/schema.sql). This creates the profiles and products tables, signup profile trigger, and row-level security policies.
+3. In Supabase project settings, copy the project URL and the public publishable key (or legacy anon key).
+4. Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` in `.env.local`.
+5. In Supabase Authentication URL settings, set the site URL to your Vercel domain and allow that domain as a redirect URL.
 
-## Demo status
+Never put a Supabase `service_role` or secret key in a `NEXT_PUBLIC_` variable or in browser code.
 
-This version is a front-end prototype. Product listings are sample data; sign-in and buyer/seller registration are simulated in the browser; cart contents are temporary; and checkout, payments, inventory, and orders are not connected. Do not collect customer data or accept payments with this demo.
+## Deploy and update on Vercel
 
-Before a real launch, connect an authentication provider and persistent database, configure product image storage, implement server-side authorization and order handling, and integrate a payment provider. Add the provider's environment variables in Vercel before deploying the production version.
+1. In the Vercel project, open **Settings → Environment Variables**.
+2. Add `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` with the values from Supabase. Enable them for Production (and Preview/Development if desired).
+3. Redeploy the latest commit so the new environment variables are applied.
+4. Register a buyer and seller test account, then publish a test listing from the seller account.
+
+The storefront includes sample products for presentation; listings created by sellers are persisted in Supabase and are publicly visible. Email verification settings are controlled in Supabase Authentication.
+
+## Not yet implemented
+
+Checkout, orders, payment processing, image uploads/storage, buyer addresses, saved-item persistence, seller moderation, and production operational safeguards are not connected. Do not accept real orders or payments until those workflows, policies, and legal requirements are implemented and tested.
