@@ -36,6 +36,7 @@ button { cursor: pointer; }
 .account-button { display: flex; align-items: center; gap: 7px; }
 .avatar { width: 27px; height: 27px; border-radius: 50%; background: #e6e9dc; display: grid; place-items: center; color: var(--green); }
 .sell-button { padding: 11px 14px; border: 0; border-radius: 3px; display: flex; gap: 9px; align-items: center; background: var(--green); color: white; font-size: 10px; font-weight: 600; white-space: nowrap; }
+.orders-button { padding: 9px 11px; border: 1px solid #e6e6df; border-radius: 3px; background: transparent; color: var(--green); font-size: 10px; font-weight: 600; }
 .sell-button:hover, .dark-cta:hover, .form-submit:hover { background: #243d2f; }
 .hero { position: relative; height: 490px; overflow: hidden; background: #f6f2e9; padding: 0 11.3%; display: flex; align-items: center; }
 .hero-content { position: relative; z-index: 2; padding-top: 3px; }
@@ -154,6 +155,7 @@ button { cursor: pointer; }
 .auth-form { display: grid; gap: 12px; }
 .auth-form label { display: grid; gap: 6px; font-size: 9px; font-weight: 600; color: #53584f; }
 .auth-form input, .auth-form select { width: 100%; height: 39px; padding: 0 11px; outline: 0; border: 1px solid #e6e6df; border-radius: 2px; color: #343a32; background: white; font-size: 10px; }
+.auth-form input[type="file"] { height: auto; min-height: 39px; padding: 8px; }
 .auth-form input:focus, .auth-form select:focus { border-color: #71836f; }
 .form-submit { width: 100%; height: 43px; margin-top: 3px; border: 0; border-radius: 2px; background: var(--green); color: white; display: flex; justify-content: center; align-items: center; gap: 10px; font-size: 10px; font-weight: 600; }
 .form-submit:disabled { cursor: wait; opacity: .7; }
@@ -182,6 +184,17 @@ button { cursor: pointer; }
 .cart-summary > div { display: flex; justify-content: space-between; font-size: 12px; }
 .cart-summary > small { display: block; margin-top: 6px; color: #92938a; font-size: 9px; }
 .cart-summary .form-submit { margin-top: 16px; }
+.checkout-form { flex: 1; overflow-y: auto; padding: 16px 2px; }
+.checkout-form .form-row { grid-template-columns: 1fr 1fr; }
+.seller-order-list { max-height: min(55vh, 500px); margin-top: 18px; overflow-y: auto; }
+.seller-order { padding: 15px 0; border-top: 1px solid var(--line); font-size: 10px; line-height: 1.6; }
+.seller-order-heading { display: flex; justify-content: space-between; gap: 12px; }
+.seller-order-heading span, .seller-order-total { color: var(--muted); font-size: 9px; }
+.seller-order > p { margin: 8px 0; }
+.seller-order address { margin-top: 10px; padding: 10px; background: #f7f6f0; font-style: normal; overflow-wrap: anywhere; }
+.seller-order address a { color: var(--green); text-decoration: underline; }
+.orders-empty { margin: 22px 0 4px; color: var(--muted); font-size: 10px; line-height: 1.6; }
+.orders-modal { width: min(100%, 560px); }
 .empty-cart { margin: auto; text-align: center; }
 .empty-cart > span { color: #d88a68; font: 40px var(--serif); }
 .empty-cart h3 { margin: 12px 0 6px; font: 23px var(--serif); font-weight: 400; }
@@ -211,6 +224,7 @@ button { cursor: pointer; }
   .header-actions { margin-left: auto; gap: 14px; }
   .wishlist-header, .login-button, .account-button > span:not(.avatar) { display: none; }
   .sell-button { padding: 9px 10px; font-size: 9px; }
+  .orders-button { padding: 8px; font-size: 9px; }
   .hero { min-height: 650px; height: auto; display: block; padding: 51px 8% 0; }
   .hero h1 { font-size: 55px; margin-top: 17px; }
   .hero-content > p { font-size: 12px; }

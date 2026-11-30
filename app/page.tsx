@@ -20,6 +20,20 @@ type Product = {
 };
 
 type Account = { id: string; name: string; email: string; role: "buyer" | "seller" };
+type SellerOrder = {
+  id: string;
+  buyer_name: string;
+  buyer_email: string;
+  delivery_phone: string;
+  address_line: string;
+  city: string;
+  region: string;
+  postal_code: string;
+  total: number;
+  status: string;
+  created_at: string;
+  items: { product_name: string; quantity: number; unit_price: number }[];
+};
 
 const initialProducts: Product[] = [
   {
@@ -182,6 +196,12 @@ export default function Home() {
   const [role, setRole] = useState<"buyer" | "seller">("buyer");
   const [cartOpen, setCartOpen] = useState(false);
   const [sellerOpen, setSellerOpen] = useState(false);
+  const [checkoutOpen, setCheckoutOpen] = useState(false);
+  const [checkoutError, setCheckoutError] = useState("");
+  const [ordersOpen, setOrdersOpen] = useState(false);
+  const [sellerOrders, setSellerOrders] = useState<SellerOrder[]>([]);
+  const [ordersError, setOrdersError] = useState("");
+  const [ordersLoading, setOrdersLoading] = useState(false);
   const [notice, setNotice] = useState("");
   const [authError, setAuthError] = useState("");
   const [sellerError, setSellerError] = useState("");
@@ -348,6 +368,7 @@ export default function Home() {
     });
     setAuthOpen(false);
     if (accountRole === "seller") setSellerOpen(true);
+    else if (checkoutOpen) setCartOpen(true);
   }
 
   async function handleAddProduct(event: FormEvent<HTMLFormElement>) {
@@ -358,7 +379,7 @@ export default function Home() {
     const name = String(formData.get("productName") || "").trim();
     const price = Number(formData.get("price"));
     const categoryValue = String(formData.get("category") || "");
-    const imageUrl = String(formData.get("imageUrl") || "").trim();
+    const imageFile = formData.get("imageFile");
     if (!name || !Number.isFinite(price) || price <= 0) {
       setSellerError("Enter a product name and a valid price.");
       return;
@@ -372,12 +393,33 @@ export default function Home() {
       setSellerError("Sign in with a seller account and configure Supabase before listing products.");
       return;
     }
-    if (imageUrl && !/^https:\/\//i.test(imageUrl)) {
-      setSellerError("Product image URLs must start with https://.");
+    if (imageFile instanceof File && imageFile.size > 5 * 1024 * 1024) {
+      setSellerError("Product images must be 5 MB or smaller.");
+      return;
+    }
+    if (imageFile instanceof File && imageFile.size > 0 && !imageFile.type.startsWith("image/")) {
+      setSellerError("Choose an image file.");
       return;
     }
 
     setIsSubmitting(true);
+    let imageUrl =
+      "https://images.unsplash.com/photo-1542291026-7eec264c27ff?auto=format&fit=crop&w=700&q=85";
+    let uploadedImagePath: string | null = null;
+    if (imageFile instanceof File && imageFile.size > 0) {
+      const safeName = imageFile.name.replace(/[^a-zA-Z0-9._-]/g, "-");
+      uploadedImagePath = `${account.id}/${crypto.randomUUID()}-${safeName}`;
+      const { data: uploaded, error: uploadError } = await supabase.storage
+        .from("product-images")
+        .upload(uploadedImagePath, imageFile, { cacheControl: "3600", upsert: false });
+      if (uploadError) {
+        setIsSubmitting(false);
+        setSellerError(`Image upload failed: ${uploadError.message}`);
+        return;
+      }
+      imageUrl = supabase.storage.from("product-images").getPublicUrl(uploaded.path).data.publicUrl;
+    }
+
     const { data, error } = await supabase
       .from("products")
       .insert({
@@ -385,16 +427,25 @@ export default function Home() {
         name,
         category,
         price,
-        image_url:
-          imageUrl ||
-          "https://images.unsplash.com/photo-1542291026-7eec264c27ff?auto=format&fit=crop&w=700&q=85",
+        image_url: imageUrl,
       })
       .select("id,name,category,price,image_url")
       .single();
     setIsSubmitting(false);
 
     if (error) {
-      setSellerError(error.message);
+      if (uploadedImagePath) {
+        const { error: cleanupError } = await supabase.storage
+          .from("product-images")
+          .remove([uploadedImagePath]);
+        setSellerError(
+          cleanupError
+            ? `${error.message} The uploaded image could not be removed: ${cleanupError.message}`
+            : error.message,
+        );
+      } else {
+        setSellerError(error.message);
+      }
       return;
     }
 
@@ -415,6 +466,108 @@ export default function Home() {
     setNotice("Your listing is live");
     window.setTimeout(() => setNotice(""), 2500);
     form.reset();
+  }
+
+  function startCheckout() {
+    setCheckoutError("");
+    if (account?.role === "seller") {
+      setCheckoutError("Sign in with a buyer account to place an order.");
+      return;
+    }
+    setCheckoutOpen(true);
+    if (!account) {
+      setCartOpen(false);
+      openAuth("register", "buyer");
+    }
+  }
+
+  async function handlePlaceOrder(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setCheckoutError("");
+    if (!supabase || !account || account.role !== "buyer") {
+      setCheckoutError("Sign in with a buyer account before placing an order.");
+      return;
+    }
+    if (cartItems.some((product) => typeof product.id !== "string")) {
+      setCheckoutError("Sample items cannot be ordered. Remove them and choose a live seller listing.");
+      return;
+    }
+
+    const formData = new FormData(event.currentTarget);
+    const details = {
+      p_buyer_name: String(formData.get("buyerName") || "").trim(),
+      p_buyer_email: String(formData.get("buyerEmail") || "").trim(),
+      p_delivery_phone: String(formData.get("deliveryPhone") || "").trim(),
+      p_address_line: String(formData.get("addressLine") || "").trim(),
+      p_city: String(formData.get("city") || "").trim(),
+      p_region: String(formData.get("region") || "").trim(),
+      p_postal_code: String(formData.get("postalCode") || "").trim(),
+      p_items: cartItems.map((product) => ({
+        product_id: String(product.id),
+        quantity: cart[String(product.id)],
+      })),
+    };
+    if (Object.values(details).some((value) => typeof value === "string" && !value)) {
+      setCheckoutError("Complete all delivery details before placing your order.");
+      return;
+    }
+
+    setIsSubmitting(true);
+    const { error } = await supabase.rpc("create_order", details);
+    setIsSubmitting(false);
+    if (error) {
+      setCheckoutError(error.message);
+      return;
+    }
+
+    setCart({});
+    setCheckoutOpen(false);
+    setCartOpen(false);
+    setNotice("Order placed. The seller can now see your delivery details.");
+    window.setTimeout(() => setNotice(""), 3500);
+  }
+
+  async function openSellerOrders() {
+    if (!supabase || !account || account.role !== "seller") return;
+    setOrdersOpen(true);
+    setOrdersLoading(true);
+    setOrdersError("");
+    const { data: orders, error } = await supabase
+      .from("orders")
+      .select("id,buyer_name,buyer_email,delivery_phone,address_line,city,region,postal_code,total,status,created_at")
+      .order("created_at", { ascending: false });
+    if (error) {
+      setOrdersLoading(false);
+      setOrdersError(error.message);
+      return;
+    }
+    if (!orders.length) {
+      setSellerOrders([]);
+      setOrdersLoading(false);
+      return;
+    }
+
+    const { data: items, error: itemsError } = await supabase
+      .from("order_items")
+      .select("order_id,product_name,quantity,unit_price")
+      .in("order_id", orders.map((order) => order.id));
+    setOrdersLoading(false);
+    if (itemsError) {
+      setOrdersError(itemsError.message);
+      return;
+    }
+    setSellerOrders(
+      orders.map((order) => ({
+        ...order,
+        total: Number(order.total),
+        items: items
+          .filter((item) => item.order_id === order.id)
+          .map((item) => ({
+            ...item,
+            unit_price: Number(item.unit_price),
+          })),
+      })),
+    );
   }
 
   async function handleSignOut() {
@@ -478,6 +631,9 @@ export default function Home() {
           }}>
             Start selling <Icon name="arrow" size={16} />
           </button>
+          {account?.role === "seller" && (
+            <button className="orders-button" onClick={openSellerOrders}>Orders</button>
+          )}
         </nav>
       </header>
 
@@ -623,14 +779,33 @@ export default function Home() {
         <div className="drawer-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setCartOpen(false); }}>
           <aside className="cart-drawer" role="dialog" aria-modal="true" aria-label="Your shopping bag">
             <div className="drawer-heading"><div><div className="eyebrow">THE GOOD STUFF</div><h2>Your bag <span>({cartCount})</span></h2></div><button className="modal-close" aria-label="Close bag" onClick={() => setCartOpen(false)}><Icon name="close" /></button></div>
-            {cartItems.length ? <>
+            {cartItems.length ? checkoutOpen ? <>
+              <form className="auth-form checkout-form" onSubmit={handlePlaceOrder}>
+                <p className="modal-subtitle">Your address and contact details will be shared with the seller for delivery.</p>
+                <label>Your name<input name="buyerName" defaultValue={account?.name ?? ""} autoComplete="name" required /></label>
+                <label>Email address<input name="buyerEmail" type="email" defaultValue={account?.email ?? ""} autoComplete="email" required /></label>
+                <label>Phone number<input name="deliveryPhone" type="tel" autoComplete="tel" required /></label>
+                <label>Street address<input name="addressLine" autoComplete="street-address" required /></label>
+                <div className="form-row">
+                  <label>City<input name="city" autoComplete="address-level2" required /></label>
+                  <label>Province / region<input name="region" autoComplete="address-level1" required /></label>
+                </div>
+                <label>Postal code<input name="postalCode" autoComplete="postal-code" required /></label>
+                {checkoutError && <p className="form-error" role="alert">{checkoutError}</p>}
+                <button className="form-submit" type="submit" disabled={isSubmitting}>
+                  {isSubmitting ? "Placing order..." : "Place order"} <Icon name="arrow" size={17} />
+                </button>
+                <button className="mode-toggle" type="button" onClick={() => { setCheckoutOpen(false); setCheckoutError(""); }}>Back to your bag</button>
+              </form>
+              <div className="cart-summary"><div><span>Order total</span><b>{money(cartTotal)}</b></div><small>Payment is not collected by this demo storefront.</small></div>
+            </> : <>
               <div className="cart-items">{cartItems.map((product) => (
                 <div className="cart-item" key={product.id}>
                   <div className="cart-thumb" style={{ backgroundColor: product.color }}><img src={product.image} alt="" /></div>
                   <div className="cart-item-copy"><span>{product.category}</span><b>{product.name}</b><strong>{money(product.price)}</strong><div className="quantity-control"><button aria-label="Decrease quantity" onClick={() => updateQuantity(product.id, -1)}><Icon name="minus" size={14} /></button><span>{cart[String(product.id)]}</span><button aria-label="Increase quantity" onClick={() => updateQuantity(product.id, 1)}><Icon name="plus" size={14} /></button></div></div>
                 </div>
               ))}</div>
-              <div className="cart-summary"><div><span>Subtotal</span><b>{money(cartTotal)}</b></div><small>Delivery calculated at checkout.</small><button className="form-submit" onClick={() => { setCartOpen(false); setNotice("Checkout will be available after backend setup"); window.setTimeout(() => setNotice(""), 3000); }}>Continue to checkout <Icon name="arrow" size={17} /></button><p className="demo-disclaimer">Demo storefront — payments and orders are not connected.</p></div>
+              <div className="cart-summary"><div><span>Subtotal</span><b>{money(cartTotal)}</b></div><small>Delivery details are collected when you place the order.</small><button className="form-submit" onClick={startCheckout}>Continue to checkout <Icon name="arrow" size={17} /></button><p className="demo-disclaimer">Payments are not connected. Sample products cannot be ordered.</p></div>
             </> : <div className="empty-cart"><span>♡</span><h3>Your bag is taking a breather.</h3><p>Find something lovely and it’ll show up here.</p><button className="dark-cta" onClick={() => setCartOpen(false)}>Keep exploring <Icon name="arrow" size={16} /></button></div>}
           </aside>
         </div>
@@ -650,11 +825,40 @@ export default function Home() {
                 <label>Price (Rs.)<input name="price" type="number" min="1" placeholder="1500" required /></label>
                 <label>Category<select name="category" defaultValue="Home & Living"><option>Home & Living</option><option>Fashion</option><option>Electronics</option><option>Beauty</option></select></label>
               </div>
-              <label>Image URL (optional)<input name="imageUrl" type="url" placeholder="https://..." /></label>
+              <label>Product photo (optional, max 5 MB)<input name="imageFile" type="file" accept="image/jpeg,image/png,image/webp,image/gif" /></label>
               {sellerError && <p className="form-error" role="alert">{sellerError}</p>}
               <button className="form-submit" type="submit" disabled={isSubmitting}>{isSubmitting ? "Saving..." : "Publish listing"} <Icon name="arrow" size={17} /></button>
             </form>
-            <p className="demo-disclaimer">Listings are stored in Supabase. Checkout and orders are not connected yet.</p>
+            <p className="demo-disclaimer">Product photos are stored in Supabase Storage. New orders appear in your seller dashboard.</p>
+          </section>
+        </div>
+      )}
+
+      {ordersOpen && (
+        <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setOrdersOpen(false); }}>
+          <section className="modal orders-modal" role="dialog" aria-modal="true" aria-labelledby="orders-title">
+            <button className="modal-close" aria-label="Close orders" onClick={() => setOrdersOpen(false)}><Icon name="close" /></button>
+            <div className="modal-mark">✿</div>
+            <div className="eyebrow">YOUR SELLER SHOP</div>
+            <h2 id="orders-title">Recent orders.</h2>
+            <p className="modal-subtitle">Orders containing your products, with buyer delivery details.</p>
+            {ordersLoading ? <p className="orders-empty">Loading orders...</p> : ordersError ? <p className="form-error" role="alert">{ordersError}</p> : sellerOrders.length ? (
+              <div className="seller-order-list">
+                {sellerOrders.map((order) => (
+                  <article className="seller-order" key={order.id}>
+                    <div className="seller-order-heading"><b>Order {order.id.slice(0, 8)}</b><span>{new Date(order.created_at).toLocaleDateString()}</span></div>
+                    <p>{order.items.map((item) => `${item.product_name} × ${item.quantity}`).join(", ")}</p>
+                    <div className="seller-order-total">Order total: {money(order.total)} · {order.status}</div>
+                    <address>
+                      <b>{order.buyer_name}</b><br />
+                      {order.delivery_phone}<br />
+                      {order.address_line}, {order.city}, {order.region} {order.postal_code}<br />
+                      <a href={`mailto:${order.buyer_email}`}>{order.buyer_email}</a>
+                    </address>
+                  </article>
+                ))}
+              </div>
+            ) : <p className="orders-empty">No orders yet. Orders containing your listings will appear here.</p>}
           </section>
         </div>
       )}

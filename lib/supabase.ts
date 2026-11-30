@@ -18,6 +18,31 @@ type ProductRow = {
   created_at: string;
 };
 
+type OrderRow = {
+  id: string;
+  buyer_id: string;
+  buyer_name: string;
+  buyer_email: string;
+  delivery_phone: string;
+  address_line: string;
+  city: string;
+  region: string;
+  postal_code: string;
+  total: number;
+  status: "new" | "processing" | "shipped" | "complete" | "cancelled";
+  created_at: string;
+};
+
+type OrderItemRow = {
+  id: string;
+  order_id: string;
+  product_id: string;
+  seller_id: string;
+  product_name: string;
+  unit_price: number;
+  quantity: number;
+};
+
 type Database = {
   public: {
     Tables: {
@@ -36,9 +61,35 @@ type Database = {
         >;
         Relationships: [];
       };
+      orders: {
+        Row: OrderRow;
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      order_items: {
+        Row: OrderItemRow;
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
     };
     Views: Record<string, never>;
-    Functions: Record<string, never>;
+    Functions: {
+      create_order: {
+        Args: {
+          p_buyer_name: string;
+          p_buyer_email: string;
+          p_delivery_phone: string;
+          p_address_line: string;
+          p_city: string;
+          p_region: string;
+          p_postal_code: string;
+          p_items: { product_id: string; quantity: number }[];
+        };
+        Returns: string;
+      };
+    };
     Enums: Record<string, never>;
     CompositeTypes: Record<string, never>;
   };
