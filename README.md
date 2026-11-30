@@ -10,27 +10,29 @@ copy .env.example .env.local
 npm run dev
 ```
 
-Set the Supabase values in `.env.local` before testing account registration and listings.
+Set the Supabase and Khalti values in `.env.local` before testing account registration, listings, and checkout. Keep `SUPABASE_SERVICE_ROLE_KEY` and `KHALTI_SECRET_KEY` server-only; never expose either in a `NEXT_PUBLIC_` variable.
 
 ## Supabase setup
 
 1. Create a Supabase project.
 2. In the Supabase SQL Editor, run the contents of [`supabase/schema.sql`](./supabase/schema.sql). This creates the profiles, products, and order tables; the product image bucket; signup/order functions; and row-level security policies. Re-run it on an existing project to add the new order and image-upload features.
 3. In Supabase project settings, copy the project URL and the public publishable key (or legacy anon key).
-4. Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` in `.env.local`.
-5. In Supabase Authentication URL settings, set the site URL to your Vercel domain and allow that domain as a redirect URL.
+4. Set `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, and `SUPABASE_SERVICE_ROLE_KEY` in `.env.local`. The service-role key is only used in server routes to verify Khalti callback payments and must never be exposed to the browser.
+5. Create a Khalti merchant account. Use the merchant dashboard's sandbox `live_secret_key` with `KHALTI_ENV=sandbox`; use the production secret key with `KHALTI_ENV=production`.
+6. Set `KHALTI_SECRET_KEY` and `KHALTI_ENV` in `.env.local`, and set `NEXT_PUBLIC_SITE_URL` to `http://localhost:3000` for local work or your public HTTPS site URL for deployment.
+7. In Supabase Authentication URL settings, set the site URL to your Vercel domain and allow that domain as a redirect URL.
 
 Never put a Supabase `service_role` or secret key in a `NEXT_PUBLIC_` variable or in browser code.
 
 ## Deploy and update on Vercel
 
 1. In the Vercel project, open **Settings → Environment Variables**.
-2. Add `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` with the values from Supabase. Enable them for Production (and Preview/Development if desired).
-3. Redeploy the latest commit so the new environment variables are applied.
-4. Register a buyer and seller test account, then publish a test listing from the seller account.
+2. Add `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `NEXT_PUBLIC_SITE_URL`, `KHALTI_ENV`, and `KHALTI_SECRET_KEY`. Keep secret keys in server-only variables; set the site URL to the deployed domain and use the matching Khalti environment/key.
+3. Redeploy the latest commit so the environment variables are applied.
+4. Register a buyer and seller test account, publish a listing, then place a test order using Khalti sandbox credentials.
 
-Seller product photos upload to the public `product-images` bucket (up to 5 MB per image). Buyers can place orders for live seller listings; their delivery contact/address is stored with the order and is visible in the dashboard of each seller whose product is in it. Sample products are presentation-only. Payments are not connected, and placing an order does not collect payment or send an email. Email verification settings are controlled in Supabase Authentication.
+Seller product photos upload to the public `product-images` bucket (up to 5 MB per image). Buyers can pay for live seller listings with Khalti; the server verifies the callback through Khalti's lookup API before marking an order paid. Buyer delivery details are visible only to sellers of paid orders. Sample products are presentation-only. Email verification settings are controlled in Supabase Authentication.
 
 ## Not yet implemented
 
-Payment processing, saved-item persistence, seller moderation, and production operational safeguards are not connected. Do not accept real payments until those workflows, policies, and legal requirements are implemented and tested.
+Refund automation, saved-item persistence, seller moderation, and production operational safeguards are not connected. Test the complete sandbox flow and configure production merchant credentials before accepting real payments.

@@ -29,8 +29,32 @@ create table if not exists public.orders (
   postal_code text not null,
   total numeric(12, 2) not null default 0 check (total >= 0),
   status text not null default 'new' check (status in ('new', 'processing', 'shipped', 'complete', 'cancelled')),
+  payment_status text not null default 'unpaid'
+    check (payment_status in ('unpaid', 'initiating', 'pending', 'paid', 'failed')),
+  khalti_pidx text,
+  khalti_transaction_id text,
+  paid_at timestamptz,
   created_at timestamptz not null default now()
 );
+
+alter table public.orders add column if not exists payment_status text not null default 'unpaid';
+alter table public.orders add column if not exists khalti_pidx text;
+alter table public.orders add column if not exists khalti_transaction_id text;
+alter table public.orders add column if not exists paid_at timestamptz;
+
+do $$
+begin
+  alter table public.orders
+    add constraint orders_payment_status_check
+    check (payment_status in ('unpaid', 'initiating', 'pending', 'paid', 'failed'));
+exception
+  when duplicate_object then null;
+end;
+$$;
+
+create unique index if not exists orders_khalti_pidx_key
+  on public.orders (khalti_pidx)
+  where khalti_pidx is not null;
 
 create table if not exists public.order_items (
   id uuid primary key default gen_random_uuid(),
@@ -62,8 +86,10 @@ set search_path = ''
 as $$
   select exists (
     select 1 from public.order_items
-    where order_items.order_id = p_order_id
+      join public.orders on orders.id = order_items.order_id
+      where order_items.order_id = p_order_id
       and order_items.seller_id = (select auth.uid())
+        and orders.payment_status = 'paid'
   );
 $$;
 
@@ -152,7 +178,7 @@ create policy "Buyers and relevant sellers can read order items"
   on public.order_items for select
   to authenticated
   using (
-    seller_id = (select auth.uid())
+    (select public.current_user_is_seller_on_order(order_items.order_id))
     or (select public.current_user_is_buyer_on_order(order_items.order_id))
   );
 
@@ -174,6 +200,7 @@ as $$
 declare
   new_order_id uuid;
   item_count integer;
+  order_total numeric(12, 2);
 begin
   if auth.uid() is null then
     raise exception 'Sign in before placing an order.';
@@ -233,13 +260,22 @@ begin
     raise exception 'One or more products are no longer available.';
   end if;
 
+  select sum(product.price * item.quantity) into order_total
+  from jsonb_to_recordset(p_items) as item(product_id uuid, quantity integer)
+  join public.products as product
+    on product.id = item.product_id and product.active;
+
+  if order_total < 10 then
+    raise exception 'The minimum Khalti payment amount is Rs. 10.';
+  end if;
+
   insert into public.orders (
     buyer_id, buyer_name, buyer_email, delivery_phone,
-    address_line, city, region, postal_code
+    address_line, city, region, postal_code, total
   )
   values (
     auth.uid(), trim(p_buyer_name), trim(p_buyer_email), trim(p_delivery_phone),
-    trim(p_address_line), trim(p_city), trim(p_region), trim(p_postal_code)
+    trim(p_address_line), trim(p_city), trim(p_region), trim(p_postal_code), order_total
   )
   returning id into new_order_id;
 
@@ -251,14 +287,6 @@ begin
   from jsonb_to_recordset(p_items) as item(product_id uuid, quantity integer)
   join public.products as product
     on product.id = item.product_id and product.active;
-
-  update public.orders
-  set total = (
-    select sum(order_items.unit_price * order_items.quantity)
-    from public.order_items
-    where order_items.order_id = new_order_id
-  )
-  where id = new_order_id;
 
   return new_order_id;
 end;

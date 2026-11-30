@@ -31,6 +31,7 @@ type SellerOrder = {
   postal_code: string;
   total: number;
   status: string;
+  payment_status: string;
   created_at: string;
   items: { product_name: string; quantity: number; unit_price: number }[];
 };
@@ -198,6 +199,8 @@ export default function Home() {
   const [sellerOpen, setSellerOpen] = useState(false);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [checkoutError, setCheckoutError] = useState("");
+  const [checkoutOrderId, setCheckoutOrderId] = useState<string | null>(null);
+  const [paymentCheckPidx, setPaymentCheckPidx] = useState<string | null>(null);
   const [ordersOpen, setOrdersOpen] = useState(false);
   const [sellerOrders, setSellerOrders] = useState<SellerOrder[]>([]);
   const [ordersError, setOrdersError] = useState("");
@@ -280,6 +283,23 @@ export default function Home() {
       subscription.unsubscribe();
     };
   }, [supabase]);
+
+  useEffect(() => {
+    const result = new URLSearchParams(window.location.search).get("payment");
+    if (!result) return;
+
+    if (result === "success") {
+      setPaymentCheckPidx(null);
+      setNotice("Khalti payment confirmed. The seller can now see your order.");
+    } else if (result === "pending") {
+      setPaymentCheckPidx(new URLSearchParams(window.location.search).get("pidx"));
+      setNotice("Khalti is still confirming your payment. The seller cannot see this order yet.");
+    } else {
+      setPaymentCheckPidx(null);
+      setNotice("Khalti payment was not completed. You can try placing the order again.");
+    }
+    window.history.replaceState({}, "", window.location.pathname);
+  }, []);
 
   const visibleProducts = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -493,38 +513,92 @@ export default function Home() {
       return;
     }
 
-    const formData = new FormData(event.currentTarget);
-    const details = {
-      p_buyer_name: String(formData.get("buyerName") || "").trim(),
-      p_buyer_email: String(formData.get("buyerEmail") || "").trim(),
-      p_delivery_phone: String(formData.get("deliveryPhone") || "").trim(),
-      p_address_line: String(formData.get("addressLine") || "").trim(),
-      p_city: String(formData.get("city") || "").trim(),
-      p_region: String(formData.get("region") || "").trim(),
-      p_postal_code: String(formData.get("postalCode") || "").trim(),
-      p_items: cartItems.map((product) => ({
-        product_id: String(product.id),
-        quantity: cart[String(product.id)],
-      })),
-    };
-    if (Object.values(details).some((value) => typeof value === "string" && !value)) {
-      setCheckoutError("Complete all delivery details before placing your order.");
-      return;
-    }
-
     setIsSubmitting(true);
-    const { error } = await supabase.rpc("create_order", details);
-    setIsSubmitting(false);
-    if (error) {
-      setCheckoutError(error.message);
+    let orderId = checkoutOrderId;
+    if (!orderId) {
+      const formData = new FormData(event.currentTarget);
+      const details = {
+        p_buyer_name: String(formData.get("buyerName") || "").trim(),
+        p_buyer_email: String(formData.get("buyerEmail") || "").trim(),
+        p_delivery_phone: String(formData.get("deliveryPhone") || "").trim(),
+        p_address_line: String(formData.get("addressLine") || "").trim(),
+        p_city: String(formData.get("city") || "").trim(),
+        p_region: String(formData.get("region") || "").trim(),
+        p_postal_code: String(formData.get("postalCode") || "").trim(),
+        p_items: cartItems.map((product) => ({
+          product_id: String(product.id),
+          quantity: cart[String(product.id)],
+        })),
+      };
+      if (Object.values(details).some((value) => typeof value === "string" && !value)) {
+        setIsSubmitting(false);
+        setCheckoutError("Complete all delivery details before placing your order.");
+        return;
+      }
+
+      const { data: createdOrderId, error: orderError } = await supabase.rpc("create_order", details);
+      if (orderError || !createdOrderId) {
+        setIsSubmitting(false);
+        setCheckoutError(orderError?.message ?? "Could not create your order.");
+        return;
+      }
+      orderId = createdOrderId;
+      setCheckoutOrderId(orderId);
+    }
+
+    const {
+      data: { session },
+      error: sessionError,
+    } = await supabase.auth.getSession();
+    if (sessionError || !session) {
+      setIsSubmitting(false);
+      setCheckoutError("Your sign-in session expired. Please sign in again before paying.");
       return;
     }
 
-    setCart({});
-    setCheckoutOpen(false);
-    setCartOpen(false);
-    setNotice("Order placed. The seller can now see your delivery details.");
-    window.setTimeout(() => setNotice(""), 3500);
+    try {
+      const response = await fetch("/api/khalti/initiate", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${session.access_token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ orderId }),
+      });
+      let payload: unknown;
+      try {
+        payload = await response.json();
+      } catch {
+        setIsSubmitting(false);
+        setCheckoutError("Khalti returned an invalid response. Please retry payment.");
+        return;
+      }
+      if (!response.ok || !payload || typeof payload !== "object" || !("paymentUrl" in payload)) {
+        const message =
+          payload && typeof payload === "object" && "error" in payload && typeof payload.error === "string"
+            ? payload.error
+            : "Could not start Khalti payment. Please retry.";
+        setIsSubmitting(false);
+        setCheckoutError(message);
+        return;
+      }
+
+      const paymentUrl = payload.paymentUrl;
+      if (typeof paymentUrl !== "string") {
+        setIsSubmitting(false);
+        setCheckoutError("Khalti returned an invalid payment link. Please retry.");
+        return;
+      }
+      setIsSubmitting(false);
+      window.location.assign(paymentUrl);
+    } catch (error) {
+      setIsSubmitting(false);
+      setCheckoutError(
+        error instanceof Error
+          ? `Could not connect to the payment service: ${error.message}`
+          : "Could not connect to the payment service. Please retry.",
+      );
+    }
   }
 
   async function openSellerOrders() {
@@ -534,7 +608,7 @@ export default function Home() {
     setOrdersError("");
     const { data: orders, error } = await supabase
       .from("orders")
-      .select("id,buyer_name,buyer_email,delivery_phone,address_line,city,region,postal_code,total,status,created_at")
+      .select("id,buyer_name,buyer_email,delivery_phone,address_line,city,region,postal_code,total,status,payment_status,created_at")
       .order("created_at", { ascending: false });
     if (error) {
       setOrdersLoading(false);
@@ -748,7 +822,7 @@ export default function Home() {
         <div><a href="#discover">Shop</a><button onClick={() => openAuth("register", "seller")}>Sell on Bazar</button><a href="mailto:hello@bazar.example">Say hello</a></div>
       </footer>
 
-      {notice && <div className="toast"><span className="toast-check"><Icon name="check" size={15} /></span>{notice}</div>}
+      {notice && <div className="toast"><span className="toast-check"><Icon name="check" size={15} /></span>{notice}{paymentCheckPidx && <button className="payment-check-button" onClick={() => window.location.assign(`/api/khalti/return?pidx=${encodeURIComponent(paymentCheckPidx)}`)}>Check status</button>}</div>}
 
       {authOpen && (
         <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setAuthOpen(false); }}>
@@ -782,22 +856,24 @@ export default function Home() {
             {cartItems.length ? checkoutOpen ? <>
               <form className="auth-form checkout-form" onSubmit={handlePlaceOrder}>
                 <p className="modal-subtitle">Your address and contact details will be shared with the seller for delivery.</p>
-                <label>Your name<input name="buyerName" defaultValue={account?.name ?? ""} autoComplete="name" required /></label>
-                <label>Email address<input name="buyerEmail" type="email" defaultValue={account?.email ?? ""} autoComplete="email" required /></label>
-                <label>Phone number<input name="deliveryPhone" type="tel" autoComplete="tel" required /></label>
-                <label>Street address<input name="addressLine" autoComplete="street-address" required /></label>
-                <div className="form-row">
-                  <label>City<input name="city" autoComplete="address-level2" required /></label>
-                  <label>Province / region<input name="region" autoComplete="address-level1" required /></label>
-                </div>
-                <label>Postal code<input name="postalCode" autoComplete="postal-code" required /></label>
+                <fieldset className="checkout-details" disabled={Boolean(checkoutOrderId)}>
+                  <label>Your name<input name="buyerName" defaultValue={account?.name ?? ""} autoComplete="name" required /></label>
+                  <label>Email address<input name="buyerEmail" type="email" defaultValue={account?.email ?? ""} autoComplete="email" required /></label>
+                  <label>Phone number<input name="deliveryPhone" type="tel" autoComplete="tel" required /></label>
+                  <label>Street address<input name="addressLine" autoComplete="street-address" required /></label>
+                  <div className="form-row">
+                    <label>City<input name="city" autoComplete="address-level2" required /></label>
+                    <label>Province / region<input name="region" autoComplete="address-level1" required /></label>
+                  </div>
+                  <label>Postal code<input name="postalCode" autoComplete="postal-code" required /></label>
+                </fieldset>
                 {checkoutError && <p className="form-error" role="alert">{checkoutError}</p>}
                 <button className="form-submit" type="submit" disabled={isSubmitting}>
-                  {isSubmitting ? "Placing order..." : "Place order"} <Icon name="arrow" size={17} />
+                  {isSubmitting ? "Connecting to Khalti..." : checkoutOrderId ? "Retry Khalti payment" : "Pay securely with Khalti"} <Icon name="arrow" size={17} />
                 </button>
-                <button className="mode-toggle" type="button" onClick={() => { setCheckoutOpen(false); setCheckoutError(""); }}>Back to your bag</button>
+                <button className="mode-toggle" type="button" onClick={() => { setCheckoutOpen(false); setCheckoutError(""); setCheckoutOrderId(null); }}>Back to your bag</button>
               </form>
-              <div className="cart-summary"><div><span>Order total</span><b>{money(cartTotal)}</b></div><small>Payment is not collected by this demo storefront.</small></div>
+              <div className="cart-summary"><div><span>Order total</span><b>{money(cartTotal)}</b></div><small>You’ll be redirected to Khalti to complete payment.</small></div>
             </> : <>
               <div className="cart-items">{cartItems.map((product) => (
                 <div className="cart-item" key={product.id}>
@@ -805,7 +881,7 @@ export default function Home() {
                   <div className="cart-item-copy"><span>{product.category}</span><b>{product.name}</b><strong>{money(product.price)}</strong><div className="quantity-control"><button aria-label="Decrease quantity" onClick={() => updateQuantity(product.id, -1)}><Icon name="minus" size={14} /></button><span>{cart[String(product.id)]}</span><button aria-label="Increase quantity" onClick={() => updateQuantity(product.id, 1)}><Icon name="plus" size={14} /></button></div></div>
                 </div>
               ))}</div>
-              <div className="cart-summary"><div><span>Subtotal</span><b>{money(cartTotal)}</b></div><small>Delivery details are collected when you place the order.</small><button className="form-submit" onClick={startCheckout}>Continue to checkout <Icon name="arrow" size={17} /></button><p className="demo-disclaimer">Payments are not connected. Sample products cannot be ordered.</p></div>
+              <div className="cart-summary"><div><span>Subtotal</span><b>{money(cartTotal)}</b></div><small>Delivery details are collected at checkout.</small><button className="form-submit" onClick={startCheckout}>Continue to checkout <Icon name="arrow" size={17} /></button><p className="demo-disclaimer">Khalti checkout is available for live seller listings only.</p></div>
             </> : <div className="empty-cart"><span>♡</span><h3>Your bag is taking a breather.</h3><p>Find something lovely and it’ll show up here.</p><button className="dark-cta" onClick={() => setCartOpen(false)}>Keep exploring <Icon name="arrow" size={16} /></button></div>}
           </aside>
         </div>
@@ -848,7 +924,7 @@ export default function Home() {
                   <article className="seller-order" key={order.id}>
                     <div className="seller-order-heading"><b>Order {order.id.slice(0, 8)}</b><span>{new Date(order.created_at).toLocaleDateString()}</span></div>
                     <p>{order.items.map((item) => `${item.product_name} × ${item.quantity}`).join(", ")}</p>
-                    <div className="seller-order-total">Order total: {money(order.total)} · {order.status}</div>
+                    <div className="seller-order-total">Order total: {money(order.total)} · Payment {order.payment_status} · {order.status}</div>
                     <address>
                       <b>{order.buyer_name}</b><br />
                       {order.delivery_phone}<br />

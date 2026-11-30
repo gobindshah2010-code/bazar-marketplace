@@ -30,6 +30,10 @@ type OrderRow = {
   postal_code: string;
   total: number;
   status: "new" | "processing" | "shipped" | "complete" | "cancelled";
+  payment_status: "unpaid" | "initiating" | "pending" | "paid" | "failed";
+  khalti_pidx: string | null;
+  khalti_transaction_id: string | null;
+  paid_at: string | null;
   created_at: string;
 };
 
@@ -43,7 +47,7 @@ type OrderItemRow = {
   quantity: number;
 };
 
-type Database = {
+export type Database = {
   public: {
     Tables: {
       profiles: {
@@ -64,7 +68,9 @@ type Database = {
       orders: {
         Row: OrderRow;
         Insert: never;
-        Update: never;
+        Update: Partial<
+          Pick<OrderRow, "payment_status" | "khalti_pidx" | "khalti_transaction_id" | "paid_at">
+        >;
         Relationships: [];
       };
       order_items: {
