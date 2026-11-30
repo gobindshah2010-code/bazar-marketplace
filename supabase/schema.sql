@@ -124,6 +124,19 @@ create policy "Anyone can read active products"
   to anon, authenticated
   using (active);
 
+drop policy if exists "Sellers can read their own products" on public.products;
+create policy "Sellers can read their own products"
+  on public.products for select
+  to authenticated
+  using (
+    seller_id = (select auth.uid())
+    and exists (
+      select 1 from public.profiles
+      where profiles.id = (select auth.uid())
+        and profiles.role = 'seller'
+    )
+  );
+
 drop policy if exists "Sellers can create their own products" on public.products;
 create policy "Sellers can create their own products"
   on public.products for insert

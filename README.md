@@ -31,7 +31,7 @@ Never put a Supabase `service_role` or secret key in a `NEXT_PUBLIC_` variable o
 3. Redeploy the latest commit so the environment variables are applied.
 4. Register a buyer and seller test account, publish a listing, then place a test order using Khalti sandbox credentials.
 
-Seller product photos upload to the public `product-images` bucket (up to 5 MB per image). Buyers can pay for live seller listings with Khalti; the server verifies the callback through Khalti's lookup API before marking an order paid. Buyer delivery details are visible only to sellers of paid orders. Sample products are presentation-only. Email verification settings are controlled in Supabase Authentication.
+Seller product photos upload to the public `product-images` bucket (up to 5 MB per image). Sellers can manage their listings in **My listings**, unpublishing or permanently deleting them. Listings linked to order history cannot be deleted, but can be unpublished. Buyers can pay for live seller listings with Khalti; the server verifies the callback through Khalti's lookup API before marking an order paid. Buyer delivery details are visible only to sellers of paid orders. Sample products are presentation-only. Email verification settings are controlled in Supabase Authentication.
 
 ## Not yet implemented
 

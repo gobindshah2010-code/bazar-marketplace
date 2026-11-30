@@ -20,6 +20,14 @@ type Product = {
 };
 
 type Account = { id: string; name: string; email: string; role: "buyer" | "seller" };
+type SellerListing = {
+  id: string;
+  name: string;
+  category: ProductCategory;
+  price: number;
+  image_url: string;
+  active: boolean;
+};
 type SellerOrder = {
   id: string;
   buyer_name: string;
@@ -205,6 +213,11 @@ export default function Home() {
   const [sellerOrders, setSellerOrders] = useState<SellerOrder[]>([]);
   const [ordersError, setOrdersError] = useState("");
   const [ordersLoading, setOrdersLoading] = useState(false);
+  const [listingsOpen, setListingsOpen] = useState(false);
+  const [sellerListings, setSellerListings] = useState<SellerListing[]>([]);
+  const [listingsError, setListingsError] = useState("");
+  const [listingsLoading, setListingsLoading] = useState(false);
+  const [listingActionId, setListingActionId] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
   const [authError, setAuthError] = useState("");
   const [sellerError, setSellerError] = useState("");
@@ -644,6 +657,119 @@ export default function Home() {
     );
   }
 
+  async function openSellerListings() {
+    if (!supabase || !account || account.role !== "seller") return;
+    setListingsOpen(true);
+    setListingsLoading(true);
+    setListingsError("");
+    const { data, error } = await supabase
+      .from("products")
+      .select("id,name,category,price,image_url,active,created_at")
+      .eq("seller_id", account.id)
+      .order("created_at", { ascending: false });
+    setListingsLoading(false);
+    if (error) {
+      setListingsError(error.message);
+      return;
+    }
+    setSellerListings(
+      data.map((listing) => ({
+        ...listing,
+        price: Number(listing.price),
+      })),
+    );
+  }
+
+  async function toggleSellerListing(listing: SellerListing) {
+    if (!supabase || !account || account.role !== "seller") return;
+    setListingActionId(listing.id);
+    setListingsError("");
+    const { data, error } = await supabase
+      .from("products")
+      .update({ active: !listing.active })
+      .eq("id", listing.id)
+      .eq("seller_id", account.id)
+      .select("id,active")
+      .single();
+    setListingActionId(null);
+    if (error) {
+      setListingsError(error.message);
+      return;
+    }
+
+    setSellerListings((current) =>
+      current.map((item) => (item.id === data.id ? { ...item, active: data.active } : item)),
+    );
+    if (data.active) {
+      setProducts((current) => [
+        {
+          id: listing.id,
+          name: listing.name,
+          category: listing.category,
+          price: listing.price,
+          rating: 0,
+          reviews: 0,
+          image: listing.image_url,
+          badge: "LOCAL SELLER",
+          color: "#e9e4dc",
+        },
+        ...current.filter((product) => String(product.id) !== listing.id),
+      ]);
+      setNotice("Your listing is published again");
+    } else {
+      setProducts((current) => current.filter((product) => String(product.id) !== listing.id));
+      setNotice("Your listing is now hidden from shoppers");
+    }
+  }
+
+  async function deleteSellerListing(listing: SellerListing) {
+    if (!supabase || !account || account.role !== "seller") return;
+    if (!window.confirm(`Permanently delete "${listing.name}"?`)) return;
+
+    setListingActionId(listing.id);
+    setListingsError("");
+    const { error } = await supabase
+      .from("products")
+      .delete()
+      .eq("id", listing.id)
+      .eq("seller_id", account.id)
+      .select("id")
+      .single();
+    setListingActionId(null);
+    if (error) {
+      setListingsError(
+        error.code === "23503"
+          ? "This listing is linked to an order and cannot be permanently deleted. Unpublish it instead."
+          : error.message,
+      );
+      return;
+    }
+
+    setSellerListings((current) => current.filter((item) => item.id !== listing.id));
+    setProducts((current) => current.filter((product) => String(product.id) !== listing.id));
+    setCart((current) => {
+      const { [listing.id]: _removed, ...remaining } = current;
+      return remaining;
+    });
+    setWishlist((current) => current.filter((id) => id !== listing.id));
+
+    const storageMarker = "/storage/v1/object/public/product-images/";
+    const imagePath = listing.image_url.split(storageMarker)[1];
+    const ownedImagePath = imagePath?.startsWith(`${account.id}/`) ? imagePath : null;
+    if (ownedImagePath) {
+      const { error: imageError } = await supabase.storage
+        .from("product-images")
+        .remove([ownedImagePath]);
+      setNotice(
+        imageError
+          ? `Listing deleted, but its image could not be removed: ${imageError.message}`
+          : "Listing deleted",
+      );
+      return;
+    }
+    setNotice("Listing deleted");
+  }
+
   async function handleSignOut() {
     if (!supabase) return;
     const { error } = await supabase.auth.signOut();
@@ -706,7 +832,10 @@ export default function Home() {
             Start selling <Icon name="arrow" size={16} />
           </button>
           {account?.role === "seller" && (
-            <button className="orders-button" onClick={openSellerOrders}>Orders</button>
+            <>
+              <button className="orders-button" onClick={openSellerOrders}>Orders</button>
+              <button className="orders-button" onClick={openSellerListings}>My listings</button>
+            </>
           )}
         </nav>
       </header>
@@ -906,6 +1035,49 @@ export default function Home() {
               <button className="form-submit" type="submit" disabled={isSubmitting}>{isSubmitting ? "Saving..." : "Publish listing"} <Icon name="arrow" size={17} /></button>
             </form>
             <p className="demo-disclaimer">Product photos are stored in Supabase Storage. New orders appear in your seller dashboard.</p>
+          </section>
+        </div>
+      )}
+
+      {listingsOpen && (
+        <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setListingsOpen(false); }}>
+          <section className="modal listings-modal" role="dialog" aria-modal="true" aria-labelledby="listings-title">
+            <button className="modal-close" aria-label="Close listings" onClick={() => setListingsOpen(false)}><Icon name="close" /></button>
+            <div className="modal-mark">✿</div>
+            <div className="eyebrow">YOUR SELLER SHOP</div>
+            <h2 id="listings-title">Your listings.</h2>
+            <p className="modal-subtitle">Unpublish listings to hide them, or permanently delete listings with no order history.</p>
+            {listingsError && <p className="form-error listing-error" role="alert">{listingsError}</p>}
+            {listingsLoading ? <p className="orders-empty">Loading your listings...</p> : sellerListings.length ? (
+              <div className="seller-listing-list">
+                {sellerListings.map((listing) => (
+                  <article className="seller-listing" key={listing.id}>
+                    <img src={listing.image_url} alt="" />
+                    <div className="seller-listing-copy">
+                      <b>{listing.name}</b>
+                      <span>{listing.category} · {money(listing.price)}</span>
+                      <small>{listing.active ? "Published" : "Hidden from shoppers"}</small>
+                    </div>
+                    <div className="seller-listing-actions">
+                      <button
+                        className="listing-action"
+                        disabled={listingActionId === listing.id}
+                        onClick={() => toggleSellerListing(listing)}
+                      >
+                        {listing.active ? "Unpublish" : "Republish"}
+                      </button>
+                      <button
+                        className="listing-action delete-listing"
+                        disabled={listingActionId === listing.id}
+                        onClick={() => deleteSellerListing(listing)}
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            ) : <p className="orders-empty">You haven’t published any listings yet.</p>}
           </section>
         </div>
       )}

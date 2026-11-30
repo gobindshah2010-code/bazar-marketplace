@@ -198,6 +198,18 @@ button { cursor: pointer; }
 .seller-order address a { color: var(--green); text-decoration: underline; }
 .orders-empty { margin: 22px 0 4px; color: var(--muted); font-size: 10px; line-height: 1.6; }
 .orders-modal { width: min(100%, 560px); }
+.listings-modal { width: min(100%, 620px); }
+.seller-listing-list { max-height: min(58vh, 540px); margin-top: 18px; overflow-y: auto; }
+.seller-listing { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
+.seller-listing > img { width: 54px; height: 58px; flex: 0 0 54px; object-fit: cover; border-radius: 3px; }
+.seller-listing-copy { min-width: 0; flex: 1; display: grid; gap: 4px; }
+.seller-listing-copy b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; }
+.seller-listing-copy span, .seller-listing-copy small { color: var(--muted); font-size: 9px; }
+.seller-listing-actions { display: flex; gap: 6px; }
+.listing-action { padding: 7px 9px; border: 1px solid #e6e6df; border-radius: 3px; background: transparent; color: var(--green); font-size: 9px; font-weight: 600; white-space: nowrap; }
+.listing-action:disabled { cursor: wait; opacity: .6; }
+.listing-action.delete-listing { border-color: #e6c8c0; color: #a63d32; }
+.listing-error { margin-top: 14px; }
 .empty-cart { margin: auto; text-align: center; }
 .empty-cart > span { color: #d88a68; font: 40px var(--serif); }
 .empty-cart h3 { margin: 12px 0 6px; font: 23px var(--serif); font-weight: 400; }
@@ -228,6 +240,9 @@ button { cursor: pointer; }
   .wishlist-header, .login-button, .account-button > span:not(.avatar) { display: none; }
   .sell-button { padding: 9px 10px; font-size: 9px; }
   .orders-button { padding: 8px; font-size: 9px; }
+  .header-actions { gap: 8px; }
+  .seller-listing { flex-wrap: wrap; }
+  .seller-listing-actions { width: 100%; padding-left: 66px; }
   .hero { min-height: 650px; height: auto; display: block; padding: 51px 8% 0; }
   .hero h1 { font-size: 55px; margin-top: 17px; }
   .hero-content > p { font-size: 12px; }
