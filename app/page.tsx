@@ -7,13 +7,10 @@ const productCategories = ["Home & Living", "Fashion", "Electronics", "Beauty"] 
 type ProductCategory = (typeof productCategories)[number];
 
 type Product = {
-  id: string | number;
+  id: string;
   name: string;
   category: ProductCategory;
   price: number;
-  oldPrice?: number;
-  rating: number;
-  reviews: number;
   image: string;
   badge?: string;
   color: string;
@@ -43,107 +40,6 @@ type SellerOrder = {
   created_at: string;
   items: { product_name: string; quantity: number; unit_price: number }[];
 };
-
-const initialProducts: Product[] = [
-  {
-    id: 1,
-    name: "Everyday Wireless Headphones",
-    category: "Electronics",
-    price: 2499,
-    oldPrice: 3999,
-    rating: 4.8,
-    reviews: 128,
-    image:
-      "https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=700&q=85",
-    badge: "BESTSELLER",
-    color: "#f4e5d7",
-  },
-  {
-    id: 2,
-    name: "The Weekend Carry-all Tote",
-    category: "Fashion",
-    price: 1850,
-    oldPrice: 2500,
-    rating: 4.9,
-    reviews: 86,
-    image:
-      "https://images.unsplash.com/photo-1590874103328-eac38a683ce7?auto=format&fit=crop&w=700&q=85",
-    badge: "−26%",
-    color: "#e9e1d7",
-  },
-  {
-    id: 3,
-    name: "Daily Glow Skincare Set",
-    category: "Beauty",
-    price: 1299,
-    oldPrice: 1799,
-    rating: 4.7,
-    reviews: 214,
-    image:
-      "https://images.unsplash.com/photo-1608248543803-ba4f8c70ae0b?auto=format&fit=crop&w=700&q=85",
-    badge: "POPULAR",
-    color: "#f5e4dc",
-  },
-  {
-    id: 4,
-    name: "Soft-knit Home Throw",
-    category: "Home & Living",
-    price: 2200,
-    rating: 4.6,
-    reviews: 52,
-    image:
-      "https://images.unsplash.com/photo-1600210492486-724fe5c67fb0?auto=format&fit=crop&w=700&q=85",
-    color: "#e3e7df",
-  },
-  {
-    id: 5,
-    name: "Retro Film Instant Camera",
-    category: "Electronics",
-    price: 7499,
-    oldPrice: 8999,
-    rating: 4.9,
-    reviews: 73,
-    image:
-      "https://images.unsplash.com/photo-1516035069371-29a1b244cc32?auto=format&fit=crop&w=700&q=85",
-    badge: "LIMITED DEAL",
-    color: "#e9e4dc",
-  },
-  {
-    id: 6,
-    name: "Handmade Ceramic Mug Set",
-    category: "Home & Living",
-    price: 1450,
-    rating: 4.8,
-    reviews: 39,
-    image:
-      "https://images.unsplash.com/photo-1514228742587-6b1558fcca3d?auto=format&fit=crop&w=700&q=85",
-    color: "#e6e2d9",
-  },
-  {
-    id: 7,
-    name: "Classic Everyday Sneakers",
-    category: "Fashion",
-    price: 3299,
-    oldPrice: 4200,
-    rating: 4.7,
-    reviews: 105,
-    image:
-      "https://images.unsplash.com/photo-1542291026-7eec264c27ff?auto=format&fit=crop&w=700&q=85",
-    badge: "−21%",
-    color: "#f1e2db",
-  },
-  {
-    id: 8,
-    name: "Pocket-size Bluetooth Speaker",
-    category: "Electronics",
-    price: 1999,
-    rating: 4.6,
-    reviews: 91,
-    image:
-      "https://images.unsplash.com/photo-1608043152269-423dbba4e7e1?auto=format&fit=crop&w=700&q=85",
-    color: "#e1e6e2",
-  },
-];
 
 const categories = [
   { name: "All finds", icon: "✳", tint: "#f8e9df" },
@@ -194,7 +90,7 @@ function Icon({
 
 export default function Home() {
   const supabase = getSupabaseBrowserClient();
-  const [products, setProducts] = useState(initialProducts);
+  const [products, setProducts] = useState<Product[]>([]);
   const [activeCategory, setActiveCategory] = useState("All finds");
   const [search, setSearch] = useState("");
   const [cart, setCart] = useState<Record<string, number>>({});
@@ -281,8 +177,6 @@ export default function Home() {
             name: product.name,
             category: product.category,
             price: Number(product.price),
-            rating: 0,
-            reviews: 0,
             image: product.image_url,
             badge: "LOCAL SELLER",
             color: "#e9e4dc",
@@ -334,14 +228,14 @@ export default function Home() {
     0,
   );
 
-  function addToCart(productId: string | number) {
+  function addToCart(productId: string) {
     const key = String(productId);
     setCart((current) => ({ ...current, [key]: (current[key] ?? 0) + 1 }));
     setNotice("Added to your bag");
     window.setTimeout(() => setNotice(""), 2200);
   }
 
-  function updateQuantity(productId: string | number, change: number) {
+  function updateQuantity(productId: string, change: number) {
     const key = String(productId);
     setCart((current) => {
       const next = (current[key] ?? 0) + change;
@@ -426,32 +320,31 @@ export default function Home() {
       setSellerError("Sign in with a seller account and configure Supabase before listing products.");
       return;
     }
-    if (imageFile instanceof File && imageFile.size > 5 * 1024 * 1024) {
+    if (!(imageFile instanceof File) || imageFile.size === 0) {
+      setSellerError("Upload a product photo before publishing.");
+      return;
+    }
+    if (imageFile.size > 5 * 1024 * 1024) {
       setSellerError("Product images must be 5 MB or smaller.");
       return;
     }
-    if (imageFile instanceof File && imageFile.size > 0 && !imageFile.type.startsWith("image/")) {
+    if (!imageFile.type.startsWith("image/")) {
       setSellerError("Choose an image file.");
       return;
     }
 
     setIsSubmitting(true);
-    let imageUrl =
-      "https://images.unsplash.com/photo-1542291026-7eec264c27ff?auto=format&fit=crop&w=700&q=85";
-    let uploadedImagePath: string | null = null;
-    if (imageFile instanceof File && imageFile.size > 0) {
-      const safeName = imageFile.name.replace(/[^a-zA-Z0-9._-]/g, "-");
-      uploadedImagePath = `${account.id}/${crypto.randomUUID()}-${safeName}`;
-      const { data: uploaded, error: uploadError } = await supabase.storage
-        .from("product-images")
-        .upload(uploadedImagePath, imageFile, { cacheControl: "3600", upsert: false });
-      if (uploadError) {
-        setIsSubmitting(false);
-        setSellerError(`Image upload failed: ${uploadError.message}`);
-        return;
-      }
-      imageUrl = supabase.storage.from("product-images").getPublicUrl(uploaded.path).data.publicUrl;
+    const safeName = imageFile.name.replace(/[^a-zA-Z0-9._-]/g, "-");
+    const uploadedImagePath = `${account.id}/${crypto.randomUUID()}-${safeName}`;
+    const { data: uploaded, error: uploadError } = await supabase.storage
+      .from("product-images")
+      .upload(uploadedImagePath, imageFile, { cacheControl: "3600", upsert: false });
+    if (uploadError) {
+      setIsSubmitting(false);
+      setSellerError(`Image upload failed: ${uploadError.message}`);
+      return;
     }
+    const imageUrl = supabase.storage.from("product-images").getPublicUrl(uploaded.path).data.publicUrl;
 
     const { data, error } = await supabase
       .from("products")
@@ -467,18 +360,14 @@ export default function Home() {
     setIsSubmitting(false);
 
     if (error) {
-      if (uploadedImagePath) {
-        const { error: cleanupError } = await supabase.storage
-          .from("product-images")
-          .remove([uploadedImagePath]);
-        setSellerError(
-          cleanupError
-            ? `${error.message} The uploaded image could not be removed: ${cleanupError.message}`
-            : error.message,
-        );
-      } else {
-        setSellerError(error.message);
-      }
+      const { error: cleanupError } = await supabase.storage
+        .from("product-images")
+        .remove([uploadedImagePath]);
+      setSellerError(
+        cleanupError
+          ? `${error.message} The uploaded image could not be removed: ${cleanupError.message}`
+          : error.message,
+      );
       return;
     }
 
@@ -487,8 +376,6 @@ export default function Home() {
       name: data.name,
       category: data.category,
       price: Number(data.price),
-      rating: 0,
-      reviews: 0,
       image: data.image_url,
       badge: "LOCAL SELLER",
       color: "#f1e2db",
@@ -521,11 +408,6 @@ export default function Home() {
       setCheckoutError("Sign in with a buyer account before placing an order.");
       return;
     }
-    if (cartItems.some((product) => typeof product.id !== "string")) {
-      setCheckoutError("Sample items cannot be ordered. Remove them and choose a live seller listing.");
-      return;
-    }
-
     setIsSubmitting(true);
     let orderId = checkoutOrderId;
     if (!orderId) {
@@ -707,8 +589,6 @@ export default function Home() {
           name: listing.name,
           category: listing.category,
           price: listing.price,
-          rating: 0,
-          reviews: 0,
           image: listing.image_url,
           badge: "LOCAL SELLER",
           color: "#e9e4dc",
@@ -846,7 +726,6 @@ export default function Home() {
           <h1>Find your kind<br />of <em>good.</em></h1>
           <p>Thoughtful finds from local makers and<br className="desktop-break" /> brands you&apos;ll love coming back to.</p>
           <a className="hero-cta" href="#discover">Explore the edit <Icon name="arrow" size={17} /></a>
-          <div className="hero-proof"><span className="proof-avatars"><i>☺</i><i>✿</i><i>◈</i></span><span>Loved by <b>12,000+</b> happy shoppers</span></div>
         </div>
         <div className="hero-art" aria-label="A curated collection of home and lifestyle products">
           <div className="art-sun" />
@@ -855,7 +734,7 @@ export default function Home() {
           <div className="hero-sticker"><span>made for</span><strong>your<br />everyday</strong><i>✳</i></div>
           <div className="hero-caption"><span className="caption-dot" /> THE SLOW LIVING EDIT <span>01 / 04</span></div>
         </div>
-        <div className="hero-side-note">NEPAL, WITH LOVE <span>✳</span> 2025</div>
+        <div className="hero-side-note">NEPAL, WITH LOVE <span>✳</span></div>
       </section>
 
       <section className="benefit-strip" aria-label="Shopping benefits">
@@ -904,8 +783,7 @@ export default function Home() {
                 <div className="product-category">{product.category}</div>
                 <h3>{product.name}</h3>
                 <div className="product-bottom">
-                  <div className="price-line"><b>{money(product.price)}</b>{product.oldPrice && <del>{money(product.oldPrice)}</del>}</div>
-                  {product.reviews > 0 && <span className="rating"><span>★</span> {product.rating} <small>({product.reviews})</small></span>}
+                  <div className="price-line"><b>{money(product.price)}</b></div>
                 </div>
               </div>
             </article>
@@ -947,7 +825,7 @@ export default function Home() {
       </section>
       <footer className="site-footer">
         <a className="brand footer-brand" href="#"><span className="brand-mark">b</span><span>bazar<span className="brand-dot">.</span></span></a>
-        <span>Good things, from Nepal with love. © 2025 Bazar</span>
+        <span>Good things, from Nepal with love. © {new Date().getFullYear()} Bazar</span>
         <div><a href="#discover">Shop</a><button onClick={() => openAuth("register", "seller")}>Sell on Bazar</button><a href="mailto:hello@bazar.example">Say hello</a></div>
       </footer>
 
@@ -1030,7 +908,7 @@ export default function Home() {
                 <label>Price (Rs.)<input name="price" type="number" min="1" placeholder="1500" required /></label>
                 <label>Category<select name="category" defaultValue="Home & Living"><option>Home & Living</option><option>Fashion</option><option>Electronics</option><option>Beauty</option></select></label>
               </div>
-              <label>Product photo (optional, max 5 MB)<input name="imageFile" type="file" accept="image/jpeg,image/png,image/webp,image/gif" /></label>
+              <label>Product photo (required, max 5 MB)<input name="imageFile" type="file" accept="image/jpeg,image/png,image/webp,image/gif" required /></label>
               {sellerError && <p className="form-error" role="alert">{sellerError}</p>}
               <button className="form-submit" type="submit" disabled={isSubmitting}>{isSubmitting ? "Saving..." : "Publish listing"} <Icon name="arrow" size={17} /></button>
             </form>
@@ -1046,7 +924,7 @@ export default function Home() {
             <div className="modal-mark">✿</div>
             <div className="eyebrow">YOUR SELLER SHOP</div>
             <h2 id="listings-title">Your listings.</h2>
-            <p className="modal-subtitle">Unpublish listings to hide them, or permanently delete listings with no order history.</p>
+              <p className="modal-subtitle">Unpublish listings to hide them, or permanently delete listings with no order history.</p>
             {listingsError && <p className="form-error listing-error" role="alert">{listingsError}</p>}
             {listingsLoading ? <p className="orders-empty">Loading your listings...</p> : sellerListings.length ? (
               <div className="seller-listing-list">

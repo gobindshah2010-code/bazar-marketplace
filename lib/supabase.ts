@@ -58,8 +58,8 @@ export type Database = {
       };
       products: {
         Row: ProductRow;
-        Insert: Pick<ProductRow, "seller_id" | "name" | "category" | "price"> &
-          Partial<Pick<ProductRow, "image_url" | "active">>;
+        Insert: Pick<ProductRow, "seller_id" | "name" | "category" | "price" | "image_url"> &
+          Partial<Pick<ProductRow, "active">>;
         Update: Partial<
           Pick<ProductRow, "name" | "category" | "price" | "image_url" | "active">
         >;

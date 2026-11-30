@@ -11,11 +11,12 @@ create table if not exists public.products (
   name text not null check (char_length(name) between 1 and 120),
   category text not null check (category in ('Home & Living', 'Fashion', 'Electronics', 'Beauty')),
   price numeric(12, 2) not null check (price > 0),
-  image_url text not null default 'https://images.unsplash.com/photo-1542291026-7eec264c27ff?auto=format&fit=crop&w=700&q=85'
-    check (image_url like 'https://%'),
+  image_url text not null check (image_url like 'https://%'),
   active boolean not null default true,
   created_at timestamptz not null default now()
 );
+
+alter table public.products alter column image_url drop default;
 
 create table if not exists public.orders (
   id uuid primary key default gen_random_uuid(),

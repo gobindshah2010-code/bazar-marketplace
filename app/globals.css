@@ -46,12 +46,6 @@ button { cursor: pointer; }
 .hero h1 em, .section-heading h2 em, .seller-banner h2 em { color: #dc835b; font-weight: 400; }
 .hero-content > p { margin: 0; color: #6f726b; font-size: 13px; line-height: 1.8; }
 .hero-cta { margin-top: 23px; width: 161px; height: 43px; display: flex; align-items: center; justify-content: center; gap: 12px; background: var(--green); border-radius: 3px; color: #fff; font-size: 11px; font-weight: 600; }
-.hero-proof { display: flex; align-items: center; gap: 10px; margin-top: 27px; font-size: 10px; color: #777970; }
-.hero-proof b { color: #383d35; }
-.proof-avatars { display: flex; padding-left: 4px; }
-.proof-avatars i { width: 22px; height: 22px; margin-left: -4px; border: 2px solid #f6f2e9; background: #e3b697; border-radius: 50%; display: grid; place-items: center; font-size: 10px; color: #fff; font-style: normal; }
-.proof-avatars i:nth-child(2) { background: #7d8f78; }
-.proof-avatars i:nth-child(3) { background: #ce947d; }
 .hero-art { position: absolute; top: 0; right: 7.5%; width: 53%; height: 100%; }
 .art-sun { position: absolute; width: 290px; height: 290px; border-radius: 50%; background: #ead9c5; top: 74px; left: 18%; }
 .hero-photo { position: absolute; background-size: cover; background-position: center; box-shadow: 0 15px 40px #4c48351b; }
@@ -100,9 +94,6 @@ button { cursor: pointer; }
 .price-line { display: flex; align-items: center; gap: 7px; }
 .price-line b { font-size: 11px; }
 .price-line del { color: #9d9e97; font-size: 9px; }
-.rating { font-size: 9px; color: #666b60; }
-.rating > span { color: #d28a55; font-size: 11px; }
-.rating small { color: #a0a198; font-size: 8px; }
 .empty-results { grid-column: 1 / -1; text-align: center; padding: 40px 10px; }
 .empty-results > span { color: var(--orange); font-size: 28px; }
 .empty-results h3 { font: 24px var(--serif); margin: 7px 0; }
@@ -246,7 +237,6 @@ button { cursor: pointer; }
   .hero { min-height: 650px; height: auto; display: block; padding: 51px 8% 0; }
   .hero h1 { font-size: 55px; margin-top: 17px; }
   .hero-content > p { font-size: 12px; }
-  .hero-proof { margin-top: 18px; }
   .hero-art { top: 310px; right: 4%; width: 100%; height: 330px; transform: scale(.8); transform-origin: top right; }
   .art-sun { width: 250px; height: 250px; left: 25%; top: 22px; }
   .hero-photo-main { top: 11px; left: 32%; height: 290px; width: 230px; }
@@ -278,8 +268,6 @@ button { cursor: pointer; }
   .price-line { gap: 4px; }
   .price-line b { font-size: 10px; }
   .price-line del { font-size: 8px; }
-  .rating { font-size: 8px; }
-  .rating small { font-size: 7px; }
   .seller-banner { min-height: 530px; margin: 0 4%; padding: 0 8%; align-items: flex-end; }
   .seller-banner-art { width: 76%; height: 230px; left: 12%; top: 28px; }
   .seller-banner-art::before { height: 180px; top: 25px; }
